@@ -1,0 +1,271 @@
+```html
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <!-- Configurações para virar App (PWA) -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="SFS Mobile">
+    <meta name="mobile-web-app-capable" content="yes">
+    
+    <title>SFS Mobile</title>
+    <style>
+        :root { --bg: #05070a; --accent: #00e5ff; --panel: rgba(20, 25, 30, 0.95); }
+        * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; user-select: none; }
+        body { 
+            margin: 0; overflow: hidden; background: var(--bg); 
+            font-family: -apple-system, system-ui, sans-serif; color: white; touch-action: none; 
+            position: fixed; width: 100%; height: 100%;
+        }
+        canvas { display: block; width: 100vw; height: 100vh; }
+
+        .ui { position: absolute; inset: 0; pointer-events: none; z-index: 100; }
+        .active-ui { pointer-events: auto; }
+
+        /* HEADER */
+        .top-nav {
+            position: absolute; top: 0; width: 100%; height: 60px;
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 0 15px; background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent);
+        }
+        .btn {
+            background: #222; color: white; border: 1px solid #444;
+            padding: 12px 18px; border-radius: 10px; font-weight: bold; font-size: 13px;
+        }
+        .btn-launch { background: #27ae60; border: none; box-shadow: 0 4px #1e8449; }
+        .btn-launch:active { transform: translateY(2px); box-shadow: 0 2px #1e8449; }
+
+        /* MENU PEÇAS */
+        .sidebar {
+            position: absolute; top: 80px; left: 10px; bottom: 20px; width: 85px;
+            background: var(--panel); border: 1px solid #333; border-radius: 15px;
+            display: flex; flex-direction: column; align-items: center; padding: 15px 0; gap: 15px;
+        }
+        .part {
+            width: 65px; height: 75px; background: rgba(255,255,255,0.05);
+            border-radius: 12px; border: 2px solid transparent; 
+            display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 9px;
+        }
+        .part.selected { border-color: var(--accent); background: rgba(0,229,255,0.1); }
+
+        /* HUD VOO */
+        #flight-hud { display: none; }
+        .telemetry {
+            position: absolute; top: 80px; left: 15px; background: var(--panel);
+            padding: 12px; border-radius: 10px; border: 1px solid #444; font-family: monospace; font-size: 13px;
+        }
+        .throttle-container {
+            position: absolute; right: 25px; bottom: 160px; width: 60px; height: 220px;
+            background: var(--panel); border: 2px solid #555; border-radius: 15px; overflow: hidden;
+        }
+        #thr-fill { position: absolute; bottom: 0; width: 100%; background: var(--accent); box-shadow: 0 0 15px var(--accent); }
+
+        .controls {
+            position: absolute; bottom: 40px; width: 100%; padding: 0 25px;
+            display: flex; justify-content: space-between;
+        }
+        .joy { width: 85px; height: 85px; background: var(--panel); border: 3px solid #444; border-radius: 50%; color: white; font-size: 32px; display: flex; align-items: center; justify-content: center; }
+
+        /* MAP BUTTON */
+        #map-btn { position: absolute; top: 80px; right: 15px; background: var(--accent); color: black; border: none; }
+    </style>
+</head>
+<body>
+
+    <!-- EDITOR -->
+    <div id="vab" class="ui">
+        <div class="top-nav">
+            <button class="btn active-ui">MENU</button>
+            <div style="color:#666; font-weight:800; letter-spacing:2px; font-size:12px;">VAB EDITOR</div>
+            <button class="btn btn-launch active-ui" onclick="doLaunch()">LANÇAR</button>
+        </div>
+        <div class="sidebar active-ui">
+            <div class="part selected" id="s-capsule" onclick="changeP('capsule')">
+                <div style="width:28px;height:22px;background:#95a5a6;clip-path:polygon(20% 0, 80% 0, 100% 100%, 0 100%)"></div>
+                <span style="margin-top:5px">CÁPSULA</span>
+            </div>
+            <div class="part" id="s-tank" onclick="changeP('tank')">
+                <div style="width:22px;height:38px;background:#fff;border:1px solid #ccc;border-radius:2px"></div>
+                <span style="margin-top:5px">TANQUE</span>
+            </div>
+            <div class="part" id="s-titan" onclick="changeP('titan')">
+                <div style="width:30px;height:24px;background:#e67e22;clip-path:polygon(10% 0, 90% 0, 100% 100%, 0 100%)"></div>
+                <span style="margin-top:5px;color:#f1c40f;font-weight:bold;">TITÃ</span>
+            </div>
+        </div>
+        <canvas id="vabCanvas"></canvas>
+    </div>
+
+    <!-- HUD DE VOO -->
+    <div id="flight-hud" class="ui">
+        <div class="telemetry">
+            ALT: <span id="alt" style="color:var(--accent)">0</span> m<br>
+            VEL: <span id="vel" style="color:var(--accent)">0</span> m/s<br>
+            FUEL: <span id="fuel" style="color:var(--accent)">100</span> %
+        </div>
+        <button id="map-btn" class="btn active-ui" onclick="isMap = !isMap">MAPA</button>
+        
+        <div class="throttle-container active-ui" onpointerdown="setThr(event)" onpointermove="setThr(event)">
+            <div id="thr-fill" style="height: 0%"></div>
+        </div>
+
+        <div class="controls">
+            <div class="joy active-ui" onpointerdown="rotDir=-1" onpointerup="rotDir=0">←</div>
+            <button class="btn active-ui" style="background:#e74c3c; border:none; margin-bottom:10px" onclick="location.reload()">SAIR</button>
+            <div class="joy active-ui" onpointerdown="rotDir=1" onpointerup="rotDir=0">→</div>
+        </div>
+        <canvas id="flightCanvas"></canvas>
+    </div>
+
+    <script>
+        const vC = document.getElementById('vabCanvas'), vCtx = vC.getContext('2d');
+        const fC = document.getElementById('flightCanvas'), fCtx = fC.getContext('2d');
+
+        let blueprint = [
+            { t: 'capsule', x: 0, y: -1 },
+            { t: 'tank', x: 0, y: 0 },
+            { t: 'titan', x: 0, y: 1 }
+        ];
+        let pType = 'capsule';
+        let isFlight = false, isMap = false, rotDir = 0, zoom = 1.0;
+
+        const STATE = {
+            r: { x: 0, y: 0, vx: 0, vy: 0, rot: -Math.PI/2, thr: 0, fuel: 100, maxF: 100 },
+            g: 0.85, radius: 2500, trail: []
+        };
+
+        function changeP(t) {
+            pType = t;
+            document.querySelectorAll('.part').forEach(p => p.classList.remove('selected'));
+            document.getElementById('s-'+t).classList.add('selected');
+        }
+
+        function drawP(ctx, t, x, y, s, ign=false, pwr=0) {
+            ctx.save(); ctx.translate(x, y);
+            if(t==='capsule'){
+                ctx.fillStyle='#bdc3c7'; ctx.beginPath(); ctx.moveTo(-s/2.5,-s/2); ctx.lineTo(s/2.5,-s/2); ctx.lineTo(s/2,s/2); ctx.lineTo(-s/2,s/2); ctx.fill();
+                ctx.strokeStyle='#2c3e50'; ctx.stroke();
+            } else if(t==='tank'){
+                ctx.fillStyle='#fff'; ctx.fillRect(-s/2.1,-s/2,s/1.05,s);
+                ctx.strokeStyle='#ccc'; ctx.strokeRect(-s/2.1,-s/2,s/1.05,s);
+            } else if(t==='titan'){
+                ctx.fillStyle='#e67e22'; ctx.beginPath(); ctx.moveTo(-s/4,-s/2); ctx.lineTo(s/4,-s/2); ctx.lineTo(s/2.2,s/2); ctx.lineTo(-s/2.2,s/2); ctx.fill();
+                if(ign && pwr > 0){
+                    const fl = (pwr/100) * 140;
+                    const grad = ctx.createLinearGradient(0,s/2,0,s/2+fl);
+                    grad.addColorStop(0, '#fff'); grad.addColorStop(0.2, '#f1c40f'); grad.addColorStop(1, 'transparent');
+                    ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(-s/5,s/2); ctx.lineTo(0,s/2+fl+Math.random()*20); ctx.lineTo(s/5,s/2); ctx.fill();
+                }
+            }
+            ctx.restore();
+        }
+
+        vC.onclick = e => {
+            if(e.clientX < 100 || isFlight) return;
+            const s = 50;
+            const gx = Math.round((e.clientX - vC.width/2)/s);
+            const gy = Math.round((e.clientY - vC.height/2)/s);
+            const i = blueprint.findIndex(p => p.x === gx && p.y === gy);
+            if(i > -1) blueprint.splice(i,1);
+            else blueprint.push({t: pType, x: gx, y: gy});
+            renderVAB();
+        };
+
+        function renderVAB() {
+            if(isFlight) return;
+            vC.width = window.innerWidth; vC.height = window.innerHeight;
+            vCtx.fillStyle = '#05070a'; vCtx.fillRect(0,0,vC.width,vC.height);
+            const s = 50;
+            vCtx.strokeStyle = '#111';
+            for(let x=vC.width/2%s; x<vC.width; x+=s){ vCtx.beginPath(); vCtx.moveTo(x,0); vCtx.lineTo(x,vC.height); vCtx.stroke(); }
+            blueprint.forEach(p => drawP(vCtx, p.t, vC.width/2 + p.x*s, vC.height/2 + p.y*s, s));
+        }
+
+        function setThr(e) {
+            const r = document.querySelector('.throttle-container').getBoundingClientRect();
+            const v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top)/r.height));
+            STATE.r.thr = v * 100;
+            document.getElementById('thr-fill').style.height = (v*100) + '%';
+        }
+
+        function doLaunch() {
+            isFlight = true;
+            document.getElementById('vab').style.display = 'none';
+            document.getElementById('flight-hud').style.display = 'block';
+            const r = STATE.r;
+            r.fuel = blueprint.filter(p => p.t === 'tank').length * 1500;
+            r.maxF = r.fuel || 1;
+            r.x = 0; r.y = -STATE.radius - 60;
+            r.vx = 0; r.vy = 0;
+            requestAnimationFrame(gameLoop);
+        }
+
+        function gameLoop() {
+            if(!isFlight) return;
+            const w = fC.width = window.innerWidth, h = fC.height = window.innerHeight;
+            const r = STATE.r, d = Math.sqrt(r.x**2 + r.y**2);
+            
+            let targetZ = isMap ? 0.015 : 1.0;
+            zoom += (targetZ - zoom) * 0.08;
+
+            // FISICA (Gravidade e Empuxo)
+            r.vx -= (r.x/d)*((STATE.g*5500)/d**2); 
+            r.vy -= (r.y/d)*((STATE.g*5500)/d**2);
+            if(r.fuel > 0 && r.thr > 0) {
+                const f = (r.thr/100) * 1.1; 
+                r.vx += Math.cos(r.rot) * f; r.vy += Math.sin(r.rot) * f;
+                r.fuel -= (r.thr/100) * 0.45;
+            }
+            r.rot += rotDir * 0.045; r.x += r.vx; r.y += r.vy;
+
+            // SOLO
+            if(d < STATE.radius + 45) {
+                const ratio = (STATE.radius+45)/d; r.x *= ratio; r.y *= ratio;
+                r.vx *= 0.15; r.vy *= 0.15;
+            }
+
+            if(Math.random() > 0.8) STATE.trail.push({x: r.x, y: r.y});
+            if(STATE.trail.length > 700) STATE.trail.shift();
+
+            fCtx.fillStyle = '#020406'; fCtx.fillRect(0,0,w,h);
+            fCtx.save();
+            fCtx.translate(w/2, h/2); fCtx.scale(zoom, zoom);
+            fCtx.translate(-r.x, -r.y);
+
+            // Planeta (Terra)
+            const g = fCtx.createRadialGradient(0,0,STATE.radius, 0,0,STATE.radius+800);
+            g.addColorStop(0, '#1e3d1a'); g.addColorStop(1, 'transparent');
+            fCtx.fillStyle = g; fCtx.beginPath(); fCtx.arc(0,0,STATE.radius+800,0,Math.PI*2); fCtx.fill();
+            fCtx.fillStyle = '#142611'; fCtx.beginPath(); fCtx.arc(0,0,STATE.radius,0,Math.PI*2); fCtx.fill();
+            fCtx.fillStyle = '#333'; fCtx.fillRect(-100, -STATE.radius-5, 200, 10); 
+
+            // Trail
+            fCtx.strokeStyle = 'rgba(0,229,255,0.3)'; fCtx.lineWidth = 2/zoom;
+            fCtx.beginPath(); STATE.trail.forEach((p,i) => i===0?fCtx.moveTo(p.x,p.y):fCtx.lineTo(p.x,p.y)); fCtx.stroke();
+
+            // Rocket / Map Icon
+            if(isMap && zoom < 0.05) {
+                fCtx.fillStyle = '#00e5ff'; fCtx.shadowBlur = 20; fCtx.shadowColor = '#00e5ff';
+                fCtx.beginPath(); fCtx.arc(r.x, r.y, 50/zoom, 0, Math.PI*2); fCtx.fill();
+            } else {
+                fCtx.save(); fCtx.translate(r.x, r.y); fCtx.rotate(r.rot + Math.PI/2);
+                blueprint.forEach(p => drawP(fCtx, p.t, p.x*20, p.y*20, 20, true, r.thr));
+                fCtx.restore();
+            }
+            fCtx.restore();
+
+            document.getElementById('alt').innerText = Math.max(0, Math.round(d - STATE.radius - 45));
+            document.getElementById('vel').innerText = Math.round(Math.sqrt(r.vx**2+r.vy**2)*12);
+            document.getElementById('fuel').innerText = Math.max(0, Math.round((r.fuel/r.maxF)*100));
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.onload = renderVAB;
+    </script>
+</body>
+</html>
+
+```
